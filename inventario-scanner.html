@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Conteo de Inventario</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Barlow+Condensed:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --accent: #f0c040;
+    --accent2: #4af0a0;
+    --danger: #f05060;
+    --text: #e8eaf0;
+    --muted: #6b7190;
+    --border: #2e3250;
+    --scan-active: #4af0a0;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Barlow Condensed', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    background: var(--surface);
+    border-bottom: 2px solid var(--accent);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+
+  .logo h1 {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  .logo span {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    display: block;
+    letter-spacing: 2px;
+  }
+
+  .count-badge {
+    background: var(--accent);
+    color: #000;
+    font-weight: 800;
+    font-size: 14px;
+    padding: 4px 12px;
+    min-width: 44px;
+    text-align: center;
+    letter-spacing: 1px;
+  }
+
+  /* ── TABS ── */
+  .tabs {
+    display: flex;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tab {
+    flex: 1;
+    padding: 12px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+    transition: all .2s;
+    background: none;
+    border-left: none; border-right: none; border-top: none;
+  }
+
+  .tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  /* ── PANELS ── */
+  .panel { display: none; padding: 16px; }
+  .panel.active { display: block; }
+
+  /* ── SCANNER ── */
+  .scanner-wrap {
+    position: relative;
+    background: #000;
+    border: 2px solid var(--border);
+    overflow: hidden;
+    max-height: 260px;
+  }
+
+  #reader {
+    width: 100%;
+  }
+
+  #reader > div { background: transparent !important; }
+  #reader video { width: 100% !important; object-fit: cover; }
+  #reader img { display: none; }
+
+  .scan-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .scan-frame {
+    width: 200px; height: 100px;
+    border: 2px solid var(--scan-active);
+    position: relative;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,.45);
+  }
+
+  .scan-frame::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--scan-active);
+    animation: scanline 2s linear infinite;
+    box-shadow: 0 0 8px var(--scan-active);
+  }
+
+  @keyframes scanline {
+    0% { top: 0; }
+    100% { top: 100%; }
+  }
+
+  .corner { position: absolute; width: 12px; height: 12px; }
+  .corner.tl { top: -2px; left: -2px; border-top: 3px solid #fff; border-left: 3px solid #fff; }
+  .corner.tr { top: -2px; right: -2px; border-top: 3px solid #fff; border-right: 3px solid #fff; }
+  .corner.bl { bottom: -2px; left: -2px; border-bottom: 3px solid #fff; border-left: 3px solid #fff; }
+  .corner.br { bottom: -2px; right: -2px; border-bottom: 3px solid #fff; border-right: 3px solid #fff; }
+
+  .scan-status {
+    text-align: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: var(--scan-active);
+    padding: 8px;
+    letter-spacing: 2px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: none;
+  }
+
+  .scan-status.error { color: var(--danger); }
+  .scan-status.success { color: var(--accent); }
+
+  /* ── RESULT FLASH ── */
+  .result-flash {
+    margin-top: 12px;
+    padding: 12px 14px;
+    background: var(--surface2);
+    border-left: 4px solid var(--accent);
+    display: none;
+    animation: fadeIn .3s ease;
+  }
+
+  .result-flash.show { display: block; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .result-code {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: var(--accent);
+    word-break: break-all;
+  }
+
+  /* ── FORM ── */
+  .form-group {
+    margin-top: 14px;
+  }
+
+  label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  input[type="text"], input[type="number"] {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--text);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 18px;
+    font-weight: 600;
+    padding: 12px 14px;
+    outline: none;
+    transition: border-color .2s;
+    -webkit-appearance: none;
+  }
+
+  input:focus {
+    border-color: var(--accent);
+  }
+
+  .row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    border: none;
+    cursor: pointer;
+    transition: all .15s;
+    margin-top: 12px;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+  }
+
+  .btn-primary:active { opacity: .85; transform: scale(.98); }
+
+  .btn-success {
+    background: var(--accent2);
+    color: #000;
+  }
+
+  .btn-danger {
+    background: transparent;
+    border: 1px solid var(--danger);
+    color: var(--danger);
+    font-size: 13px;
+    padding: 10px;
+  }
+
+  .btn-outline {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+    padding: 10px;
+  }
+
+  .btn-scan-toggle {
+    background: var(--surface2);
+    border: 2px solid var(--border);
+    color: var(--text);
+    font-size: 14px;
+    padding: 12px;
+    margin-top: 0;
+  }
+
+  .btn-scan-toggle.on {
+    border-color: var(--scan-active);
+    color: var(--scan-active);
+  }
+
+  /* ── INVENTORY LIST ── */
+  .list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .list-title {
+    font-size: 18px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .items-count {
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .search-box {
+    margin-bottom: 12px;
+    position: relative;
+  }
+
+  .search-box input {
+    padding-left: 40px;
+    font-size: 15px;
+  }
+
+  .search-icon {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .item-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    animation: fadeIn .25s ease;
+    position: relative;
+  }
+
+  .item-card:active { opacity: .8; }
+
+  .item-num {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    min-width: 24px;
+    text-align: center;
+  }
+
+  .item-info { flex: 1; min-width: 0; }
+
+  .item-name {
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .item-code {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .item-meta {
+    text-align: right;
+  }
+
+  .item-qty {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+  }
+
+  .item-unit {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  .item-actions {
+    display: flex;
+    gap: 6px;
+    flex-direction: column;
+  }
+
+  .btn-sm {
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    border: none;
+    cursor: pointer;
+    font-family: 'Barlow Condensed', sans-serif;
+  }
+
+  .btn-edit { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-del { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+
+  .empty-state {
+    text-align: center;
+    padding: 50px 20px;
+    color: var(--muted);
+  }
+
+  .empty-state .icon { font-size: 48px; margin-bottom: 12px; opacity: .4; }
+  .empty-state p { font-size: 14px; letter-spacing: 1px; }
+
+  /* ── STATS BAR ── */
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 12px 10px;
+    text-align: center;
+  }
+
+  .stat-val {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+  }
+
+  .stat-lbl {
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-top: 3px;
+  }
+
+  /* ── EXPORT PANEL ── */
+  .export-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 20px;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+
+  .export-icon { font-size: 40px; margin-bottom: 10px; }
+  .export-title { font-size: 20px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
+  .export-desc { font-size: 13px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+
+  /* ── MODAL ── */
+  .modal-bg {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.8);
+    z-index: 200;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .modal-bg.open { display: flex; }
+
+  .modal {
+    background: var(--surface);
+    border-top: 2px solid var(--accent);
+    width: 100%;
+    max-width: 500px;
+    padding: 20px 16px;
+    animation: slideUp .25s ease;
+  }
+
+  @keyframes slideUp {
+    from { transform: translateY(40px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .modal h3 {
+    font-size: 18px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 14px;
+  }
+
+  /* ── TOAST ── */
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface2);
+    border: 1px solid var(--accent2);
+    color: var(--accent2);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 1px;
+    padding: 10px 18px;
+    z-index: 999;
+    white-space: nowrap;
+    transition: transform .3s cubic-bezier(.34,1.56,.64,1);
+  }
+
+  .toast.show {
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* qty controls */
+  .qty-row {
+    display: flex;
+    align-items: center;
+    gap: 0;
+  }
+
+  .qty-btn {
+    width: 46px; height: 46px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 22px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .qty-btn:active { background: var(--accent); color: #000; }
+
+  .qty-input-mid {
+    flex: 1;
+    border-left: none !important;
+    border-right: none !important;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">📦</div>
+    <div>
+      <h1>Inventario</h1>
+      <span>CONTEO FÍSICO</span>
+    </div>
+  </div>
+  <div class="count-badge" id="headerCount">0</div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('scan')">📷 Escanear</button>
+  <button class="tab" onclick="switchTab('list')">📋 Lista</button>
+  <button class="tab" onclick="switchTab('export')">📊 Exportar</button>
+</div>
+
+<!-- ════ TAB: SCANNER ════ -->
+<div class="panel active" id="tab-scan">
+
+  <button class="btn btn-scan-toggle" id="scanToggle" onclick="toggleScanner()">
+    📷&nbsp; ACTIVAR CÁMARA
+  </button>
+
+  <div class="scanner-wrap" id="scannerWrap" style="display:none; margin-top:10px;">
+    <div id="reader"></div>
+    <div class="scan-overlay">
+      <div class="scan-frame">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="scan-status" id="scanStatus">CÁMARA INACTIVA</div>
+
+  <div class="result-flash" id="resultFlash">
+    <div class="result-label">Código detectado</div>
+    <div class="result-code" id="scannedCode">—</div>
+  </div>
+
+  <!-- FORM -->
+  <div class="form-group">
+    <label>Código de barras</label>
+    <div class="qty-row">
+      <input type="text" id="inCode" placeholder="Escanea o escribe..." style="flex:1; border-right:none;">
+      <button class="qty-btn" style="border-left:none;" onclick="document.getElementById('inCode').value=''; document.getElementById('inCode').focus();">✕</button>
+    </div>
+  </div>
+
+  <div class="form-group">
+    <label>Descripción del producto</label>
+    <input type="text" id="inName" placeholder="Ej: Lapicero azul BIC">
+  </div>
+
+  <div class="row-2">
+    <div class="form-group">
+      <label>Cantidad</label>
+      <div class="qty-row">
+        <button class="qty-btn" onclick="changeQty(-1)">−</button>
+        <input type="number" id="inQty" value="1" min="0" class="qty-input-mid">
+        <button class="qty-btn" onclick="changeQty(1)">+</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Unidad</label>
+      <input type="text" id="inUnit" placeholder="Ej: UND">
+    </div>
+  </div>
+
+  <div class="form-group">
+    <label>Ubicación / Área <span style="color:var(--muted); font-weight:400;">(opcional)</span></label>
+    <input type="text" id="inLocation" placeholder="Ej: Bodega A, Estante 3">
+  </div>
+
+  <button class="btn btn-primary" onclick="addItem()">✚&nbsp; AGREGAR AL INVENTARIO</button>
+  <button class="btn btn-outline" onclick="clearForm()">Limpiar campos</button>
+</div>
+
+<!-- ════ TAB: LIST ════ -->
+<div class="panel" id="tab-list">
+
+  <div class="stats-bar">
+    <div class="stat">
+      <div class="stat-val" id="statItems">0</div>
+      <div class="stat-lbl">Registros</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val" id="statUnits">0</div>
+      <div class="stat-lbl">Unidades</div>
+    </div>
+    <div class="stat">
+      <div class="stat-val" id="statAreas">0</div>
+      <div class="stat-lbl">Áreas</div>
+    </div>
+  </div>
+
+  <div class="search-box">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="searchInput" placeholder="Buscar por código o nombre..." oninput="renderList()">
+  </div>
+
+  <div id="itemList"></div>
+</div>
+
+<!-- ════ TAB: EXPORT ════ -->
+<div class="panel" id="tab-export">
+
+  <div class="export-card">
+    <div class="export-icon">📊</div>
+    <div class="export-title">Exportar a Excel</div>
+    <div class="export-desc">
+      Genera un archivo .xlsx listo para abrir en Excel con todos los registros del conteo físico.
+    </div>
+    <button class="btn btn-success" style="margin-top:16px;" onclick="exportExcel()">
+      ⬇&nbsp; DESCARGAR EXCEL
+    </button>
+  </div>
+
+  <div class="export-card">
+    <div class="export-icon">📋</div>
+    <div class="export-title">Exportar a CSV</div>
+    <div class="export-desc">
+      Formato universal compatible con cualquier programa de hojas de cálculo.
+    </div>
+    <button class="btn btn-outline" style="margin-top:16px;" onclick="exportCSV()">
+      ⬇&nbsp; DESCARGAR CSV
+    </button>
+  </div>
+
+  <div style="margin-top:8px; border: 1px solid var(--border); padding: 16px;">
+    <p style="font-size:12px; color:var(--muted); letter-spacing:1px; margin-bottom:10px;">ZONA DE PELIGRO</p>
+    <button class="btn btn-danger" onclick="confirmClear()">🗑&nbsp; BORRAR TODO EL INVENTARIO</button>
+  </div>
+</div>
+
+<!-- ════ MODAL EDITAR ════ -->
+<div class="modal-bg" id="editModal">
+  <div class="modal">
+    <h3>✏️ Editar Item</h3>
+    <input type="hidden" id="editIdx">
+    <div class="form-group">
+      <label>Código</label>
+      <input type="text" id="editCode">
+    </div>
+    <div class="form-group">
+      <label>Descripción</label>
+      <input type="text" id="editName">
+    </div>
+    <div class="row-2">
+      <div class="form-group">
+        <label>Cantidad</label>
+        <div class="qty-row">
+          <button class="qty-btn" onclick="changeEditQty(-1)">−</button>
+          <input type="number" id="editQty" class="qty-input-mid">
+          <button class="qty-btn" onclick="changeEditQty(1)">+</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Unidad</label>
+        <input type="text" id="editUnit">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Ubicación</label>
+      <input type="text" id="editLocation">
+    </div>
+    <button class="btn btn-primary" onclick="saveEdit()">💾&nbsp; GUARDAR CAMBIOS</button>
+    <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── STATE ──
+let inventory = JSON.parse(localStorage.getItem('inv_data') || '[]');
+let scanner = null;
+let scannerActive = false;
+
+// ── TABS ──
+function switchTab(t) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + t).classList.add('active');
+  event.target.classList.add('active');
+  if (t === 'list') renderList();
+  if (t === 'export') updateStats();
+}
+
+// ── SCANNER ──
+function toggleScanner() {
+  if (scannerActive) stopScanner();
+  else startScanner();
+}
+
+function startScanner() {
+  const wrap = document.getElementById('scannerWrap');
+  const toggle = document.getElementById('scanToggle');
+  const status = document.getElementById('scanStatus');
+
+  wrap.style.display = 'block';
+  toggle.textContent = '⏹ DETENER CÁMARA';
+  toggle.classList.add('on');
+  status.textContent = 'INICIANDO CÁMARA...';
+  status.className = 'scan-status';
+
+  scanner = new Html5Qrcode('reader');
+
+  Html5Qrcode.getCameras().then(cameras => {
+    if (!cameras || cameras.length === 0) {
+      status.textContent = 'NO SE ENCONTRÓ CÁMARA';
+      status.className = 'scan-status error';
+      return;
+    }
+
+    // Prefer back camera
+    const cam = cameras.find(c => /back|rear|environment/i.test(c.label)) || cameras[cameras.length - 1];
+
+    scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 200, height: 100 }, aspectRatio: 1.5 },
+      onScanSuccess,
+      () => {}
+    ).then(() => {
+      scannerActive = true;
+      status.textContent = 'BUSCANDO CÓDIGO...';
+    }).catch(err => {
+      status.textContent = 'ERROR: ' + err;
+      status.className = 'scan-status error';
+    });
+
+  }).catch(err => {
+    status.textContent = 'PERMISO DE CÁMARA DENEGADO';
+    status.className = 'scan-status error';
+  });
+}
+
+function stopScanner() {
+  if (scanner) {
+    scanner.stop().catch(() => {});
+    scanner = null;
+  }
+  scannerActive = false;
+  document.getElementById('scannerWrap').style.display = 'none';
+  document.getElementById('scanToggle').textContent = '📷 ACTIVAR CÁMARA';
+  document.getElementById('scanToggle').classList.remove('on');
+  document.getElementById('scanStatus').textContent = 'CÁMARA INACTIVA';
+  document.getElementById('scanStatus').className = 'scan-status';
+}
+
+function onScanSuccess(code) {
+  // Vibrate
+  if (navigator.vibrate) navigator.vibrate([60, 30, 60]);
+
+  document.getElementById('scannedCode').textContent = code;
+  document.getElementById('resultFlash').className = 'result-flash show';
+  document.getElementById('inCode').value = code;
+  document.getElementById('scanStatus').textContent = '✓ CÓDIGO DETECTADO: ' + code;
+  document.getElementById('scanStatus').className = 'scan-status success';
+
+  // Focus on name field
+  setTimeout(() => document.getElementById('inName').focus(), 200);
+
+  // Check if already in inventory
+  const existing = inventory.find(i => i.code === code);
+  if (existing) {
+    document.getElementById('inName').value = existing.name;
+    document.getElementById('inUnit').value = existing.unit;
+    document.getElementById('inLocation').value = existing.location || '';
+    showToast('⚡ Código ya en lista — edita la cantidad');
+  }
+
+  // Pause briefly
+  setTimeout(() => {
+    document.getElementById('scanStatus').textContent = 'BUSCANDO CÓDIGO...';
+    document.getElementById('scanStatus').className = 'scan-status';
+  }, 3000);
+}
+
+// ── FORM ──
+function changeQty(delta) {
+  const el = document.getElementById('inQty');
+  el.value = Math.max(0, (parseInt(el.value) || 0) + delta);
+}
+
+function changeEditQty(delta) {
+  const el = document.getElementById('editQty');
+  el.value = Math.max(0, (parseInt(el.value) || 0) + delta);
+}
+
+function clearForm() {
+  ['inCode','inName','inUnit','inLocation'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('inQty').value = 1;
+  document.getElementById('resultFlash').className = 'result-flash';
+  document.getElementById('scanStatus').textContent = scannerActive ? 'BUSCANDO CÓDIGO...' : 'CÁMARA INACTIVA';
+}
+
+function addItem() {
+  const code = document.getElementById('inCode').value.trim();
+  const name = document.getElementById('inName').value.trim();
+  const qty = parseFloat(document.getElementById('inQty').value) || 0;
+  const unit = document.getElementById('inUnit').value.trim() || 'UND';
+  const location = document.getElementById('inLocation').value.trim();
+
+  if (!code && !name) { showToast('❌ Ingresa código o descripción'); return; }
+
+  // Check for duplicate code
+  const existing = inventory.findIndex(i => i.code === code && code !== '');
+  if (existing >= 0) {
+    inventory[existing].qty += qty;
+    showToast('➕ Cantidad sumada al registro existente');
+  } else {
+    inventory.push({
+      id: Date.now(),
+      code: code || '—',
+      name: name || 'Sin descripción',
+      qty,
+      unit,
+      location,
+      time: new Date().toLocaleTimeString('es-HN', {hour:'2-digit', minute:'2-digit'})
+    });
+    showToast('✓ Producto agregado');
+  }
+
+  save();
+  updateHeaderCount();
+  clearForm();
+}
+
+// ── LIST ──
+function renderList() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const filtered = inventory.filter(i =>
+    i.code.toLowerCase().includes(q) ||
+    i.name.toLowerCase().includes(q) ||
+    (i.location || '').toLowerCase().includes(q)
+  );
+
+  const totalItems = inventory.length;
+  const totalUnits = inventory.reduce((s, i) => s + i.qty, 0);
+  const areas = new Set(inventory.map(i => i.location).filter(Boolean)).size;
+
+  document.getElementById('statItems').textContent = totalItems;
+  document.getElementById('statUnits').textContent = totalUnits;
+  document.getElementById('statAreas').textContent = areas;
+
+  const list = document.getElementById('itemList');
+
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="empty-state">
+      <div class="icon">📭</div>
+      <p>${inventory.length === 0 ? 'SIN REGISTROS AÚN<br>ESCANEA TU PRIMER PRODUCTO' : 'SIN RESULTADOS'}</p>
+    </div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((item, i) => `
+    <div class="item-card">
+      <div class="item-num">${i + 1}</div>
+      <div class="item-info">
+        <div class="item-name">${item.name}</div>
+        <div class="item-code">${item.code}${item.location ? ' · ' + item.location : ''}</div>
+      </div>
+      <div class="item-meta">
+        <div class="item-qty">${item.qty}</div>
+        <div class="item-unit">${item.unit}</div>
+      </div>
+      <div class="item-actions">
+        <button class="btn-sm btn-edit" onclick="openEdit(${inventory.indexOf(item)})">✏</button>
+        <button class="btn-sm btn-del" onclick="deleteItem(${inventory.indexOf(item)})">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateStats() { renderList(); }
+
+// ── EDIT ──
+function openEdit(idx) {
+  const item = inventory[idx];
+  document.getElementById('editIdx').value = idx;
+  document.getElementById('editCode').value = item.code;
+  document.getElementById('editName').value = item.name;
+  document.getElementById('editQty').value = item.qty;
+  document.getElementById('editUnit').value = item.unit;
+  document.getElementById('editLocation').value = item.location || '';
+  document.getElementById('editModal').classList.add('open');
+}
+
+function saveEdit() {
+  const idx = parseInt(document.getElementById('editIdx').value);
+  inventory[idx] = {
+    ...inventory[idx],
+    code: document.getElementById('editCode').value.trim(),
+    name: document.getElementById('editName').value.trim(),
+    qty: parseFloat(document.getElementById('editQty').value) || 0,
+    unit: document.getElementById('editUnit').value.trim() || 'UND',
+    location: document.getElementById('editLocation').value.trim(),
+  };
+  save();
+  closeModal();
+  renderList();
+  showToast('✓ Cambios guardados');
+}
+
+function closeModal() {
+  document.getElementById('editModal').classList.remove('open');
+}
+
+function deleteItem(idx) {
+  if (!confirm('¿Eliminar este registro?')) return;
+  inventory.splice(idx, 1);
+  save();
+  updateHeaderCount();
+  renderList();
+  showToast('🗑 Registro eliminado');
+}
+
+// ── EXPORT ──
+function exportExcel() {
+  if (inventory.length === 0) { showToast('❌ No hay datos para exportar'); return; }
+
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('es-HN');
+  const timeStr = now.toLocaleTimeString('es-HN', {hour:'2-digit', minute:'2-digit'});
+
+  const wsData = [
+    ['CONTEO FÍSICO DE INVENTARIO'],
+    ['Fecha:', dateStr, 'Hora:', timeStr],
+    [],
+    ['#', 'CÓDIGO', 'DESCRIPCIÓN', 'CANTIDAD', 'UNIDAD', 'UBICACIÓN', 'HORA REGISTRO'],
+    ...inventory.map((item, i) => [
+      i + 1,
+      item.code,
+      item.name,
+      item.qty,
+      item.unit,
+      item.location || '',
+      item.time || ''
+    ]),
+    [],
+    ['TOTAL REGISTROS:', inventory.length, '', 'TOTAL UNIDADES:', inventory.reduce((s,i)=>s+i.qty,0)]
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+  // Column widths
+  ws['!cols'] = [
+    {wch:4}, {wch:18}, {wch:30}, {wch:10}, {wch:8}, {wch:20}, {wch:12}
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Inventario');
+
+  const filename = `Inventario_${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  showToast('✓ Excel descargado');
+}
+
+function exportCSV() {
+  if (inventory.length === 0) { showToast('❌ No hay datos para exportar'); return; }
+
+  const rows = [
+    ['#','CÓDIGO','DESCRIPCIÓN','CANTIDAD','UNIDAD','UBICACIÓN','HORA'],
+    ...inventory.map((item, i) => [
+      i+1, item.code, item.name, item.qty, item.unit, item.location||'', item.time||''
+    ])
+  ];
+
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob(['\ufeff' + csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Inventario_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('✓ CSV descargado');
+}
+
+function confirmClear() {
+  if (!confirm('⚠️ ¿Borrar TODOS los registros?\n\nEsta acción no se puede deshacer.')) return;
+  inventory = [];
+  save();
+  updateHeaderCount();
+  renderList();
+  showToast('🗑 Inventario borrado');
+}
+
+// ── HELPERS ──
+function save() {
+  localStorage.setItem('inv_data', JSON.stringify(inventory));
+}
+
+function updateHeaderCount() {
+  document.getElementById('headerCount').textContent = inventory.length;
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ── INIT ──
+updateHeaderCount();
+
+// Close modal on backdrop click
+document.getElementById('editModal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+</script>
+</body>
+</html>
